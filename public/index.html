@@ -90,6 +90,10 @@ label{font-weight:800;color:var(--wine2)}
 .fall{position:fixed;top:-40px;font-size:1.8rem;animation:fall 3s linear forwards;pointer-events:none;z-index:99}
 @keyframes fall{to{transform:translateY(110vh) rotate(540deg)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.fl,.fall{display:none}}
+#app[dir=ltr] .opt{text-align:left}
+#app[dir=ltr] .opt:hover:not(:disabled){transform:translateX(4px)}
+#app[dir=ltr] .passage{border-right:0;border-left:8px solid var(--gold);font-family:'Cairo',serif;line-height:1.9}
+.langs{display:flex;gap:8px;flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -129,7 +133,7 @@ function chrome(){
  const t=me?(me.role==='admin'?[['admin','⚙️ إدارة'],['quizzes','📖 الدروس'],['board','🏆 الأبطال']]:[['quizzes','📖 دروس الأسبوع'],['board','🏆 الأبطال']]):[];
  $('#nav').innerHTML=t.map(([k,x])=>`<button class="${view===k?'on':''}" onclick="go('${k}')">${x}</button>`).join('');
 }
-async function go(v){view=v;chrome();({quizzes:renderQuizzes,board:renderBoard,admin:renderAdmin})[v]();scrollTo(0,0)}
+async function go(v){view=v;chrome();$('#app').dir='rtl';({quizzes:renderQuizzes,board:renderBoard,admin:renderAdmin})[v]();scrollTo(0,0)}
 async function logout(){await api('/logout',{method:'POST'});me=null;boot()}
 async function refreshMe(){me=await api('/me');chrome()}
 
@@ -151,56 +155,77 @@ function renderAuth(){
 
 let cdTimer;
 const hms=s=>[Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(n=>String(n).padStart(2,'0')).join(':');
-const dayTag=(q,t)=>!q.scheduled_date?'<span class="badge">⏳ في الطابور</span>':q.scheduled_date===t.date?'<span class="badge n">📅 تحدي اليوم</span>':'<span class="badge">انتهى</span>';
+const dayTag0=(q,t)=>!q.scheduled_date?'<span class="badge">⏳ في الطابور</span>':q.scheduled_date===t.date?'<span class="badge n">📅 تحدي اليوم</span>':'<span class="badge">انتهى</span>';
 
+const dayTag=(q,t)=>dayTag0(q,t)+(q.reopened?'<span class="badge g">🔓 مُتاح بعد الميعاد</span>':'');
+const NAME={ar:'العربية',en:'English'};
+function quizButtons(q){
+ if(me.role==='admin')return `<div class="langs"><button class="btn sm ghost" onclick="openQuiz(${q.id},'ar')">معاينة عربي</button>${q.has_en?`<button class="btn sm ghost" onclick="openQuiz(${q.id},'en')">Preview EN</button>`:''}</div>`;
+ if(q.my_score!=null)return `<button class="btn ghost" onclick="openQuiz(${q.id})">${q.my_lang==='en'?'Review your answers':'راجع إجاباتك'}</button>`;
+ if(q.my_lang)return `<button class="btn gold" onclick="startQuiz(${q.id},'${q.my_lang}',true)">${q.my_lang==='en'?'Continue in English 🔒':'كمّل بالعربي 🔒'}</button>`;
+ return `<div class="langs"><button class="btn gold" onclick="startQuiz(${q.id},'ar',false)">📖 عربي</button>${q.has_en?`<button class="btn gold" onclick="startQuiz(${q.id},'en',false)">📖 English</button>`:''}</div>`;
+}
 async function renderQuizzes(){
  clearInterval(cdTimer);
  const [qs,t]=await Promise.all([api('/quizzes'),api('/today')]);
  const head=`<div class="card"><h2>⏳ ينتهي تحدي اليوم بعد <span id="cd">${hms(t.seconds_left)}</span></h2></div>`;
  $('#app').innerHTML=head+(!qs.length?`<div class="card result"><div class="em">📖</div><h2>مفيش تحدي النهاردة</h2><p>استنى مدرسك يضيف تحديات جديدة!</p></div>`:
- qs.map(q=>`<div class="card quiz"><div class="t"><h2>${esc(q.title)}</h2><div class="ref">${esc(q.passage_ref)}</div>
+ qs.map(q=>`<div class="card quiz"><div class="t"><h2>${esc(q.title)}</h2>${q.title_en?`<div dir="ltr" style="text-align:right;font-weight:700;color:#7d1727">${esc(q.title_en)}</div>`:''}<div class="ref">${esc(q.passage_ref)}</div>
   ${dayTag(q,t)}<span class="badge">${q.n_questions} أسئلة</span><span class="badge">⭐ ${q.max_score} نقطة</span><span class="badge">🎁 +${q.bonus_points} لأول ٥</span>
-  ${me.role==='admin'&&!q.active?'<span class="badge r">مخفي</span>':''}</div>
+  ${q.has_en?'<span class="badge">🌐 عربي / EN</span>':''}${me.role==='admin'&&!q.active?'<span class="badge r">مخفي</span>':''}</div>
   ${q.my_score!=null?`<span class="badge g">✅ ${q.my_score}${q.my_bonus?` + ${q.my_bonus} 🎁`:''}</span>`:''}
-  <button class="btn ${q.my_score!=null?'ghost':'gold'}" onclick="openQuiz(${q.id})">${q.my_score!=null?'راجع إجاباتك':me.role==='admin'?'معاينة':'ابدأ التحدي 🚀'}</button></div>`).join(''));
+  ${quizButtons(q)}</div>`).join(''));
  let left=t.seconds_left;
  cdTimer=setInterval(()=>{const e=$('#cd');if(!e)return clearInterval(cdTimer);left--;if(left<0){clearInterval(cdTimer);return renderQuizzes()}e.textContent=hms(left)},1000);
 }
 
-const backBtn=`<button class="btn sm gold" style="margin-bottom:12px" onclick="go('quizzes')">← الدروس</button>`;
+const S={
+ ar:{back:'← الدروس',start:'اقرأ كويس… وبعدين يلا نبدأ! 🚀',qn:(i,n)=>`سؤال ${i} من ${n}`,pts:'نقطة',prev:'السابق',next:'التالي ←',submit:'تسليم ✝️',great:'ما شاء الله! بطل!',good:'شاطر جداً!',keep:'كمل وهتبقى أحسن!',
+  bonus:(b,r)=>`🎁 بونص +${b} — كنت رقم ${r} في الترتيب!`,rank:r=>`كنت رقم ${r} في الترتيب`,review:'راجع إجاباتك',board:'🏆 شوف الترتيب',got:(s,b,r)=>`جبت ${s} نقطة${b?` + ${b} بونص 🎁 (رقم ${r})`:''}`,L:['أ','ب','ج','د']},
+ en:{back:'← Lessons',start:"Read carefully… then let's start! 🚀",qn:(i,n)=>`Question ${i} of ${n}`,pts:'pts',prev:'Back',next:'Next →',submit:'Submit ✝️',great:'Amazing! A champion!',good:'Great job!',keep:'Keep going, you will get better!',
+  bonus:(b,r)=>`🎁 Bonus +${b} — you finished number ${r}!`,rank:r=>`You finished number ${r}`,review:'Review your answers',board:'🏆 See the ranking',got:(s,b,r)=>`You got ${s} points${b?` + ${b} bonus 🎁 (#${r})`:''}`,L:['A','B','C','D']}
+};
+const backBtn=s=>`<button class="btn sm gold" style="margin-bottom:12px" onclick="go('quizzes')">${s.back}</button>`;
 const passageCard=q=>`<div class="card"><h2>${esc(q.title)}</h2><div class="ref">${esc(q.passage_ref)}</div><div class="passage">${esc(q.passage_text)}</div></div>`;
 
-async function openQuiz(id){
- const q=await api('/quizzes/'+id);scrollTo(0,0);
- if(q.attempt||me.role==='admin')return reviewView(q);
+async function startQuiz(id,lang,chosen){
+ if(!chosen&&!confirm(lang==='en'?'You will solve this quiz in English only and cannot switch to Arabic. Continue?':'هتحل الاختبار بالعربي بس ومش هتقدر تغيّر اللغة. تكمل؟'))return;
+ try{const r=await api(`/quizzes/${id}/language`,{method:'POST',body:{lang}});if(r.locked)alert('🔒 '+NAME[r.lang])}catch(e){return alert(e.message)}
+ openQuiz(id);
+}
+async function openQuiz(id,previewLang){
+ const q=await api('/quizzes/'+id+(previewLang?`?lang=${previewLang}`:''));scrollTo(0,0);
+ if(q.needs_language)return go('quizzes');
+ const s=S[q.lang];$('#app').dir=q.lang==='en'?'ltr':'rtl';
+ if(q.attempt||me.role==='admin')return reviewView(q,s);
  const ans={},n=q.questions.length;let i=-1;
  const draw=()=>{
-  if(i<0){$('#app').innerHTML=backBtn+passageCard(q)+`<button class="btn gold wide" onclick="W.go(0)">اقرأ كويس… وبعدين يلا نبدأ! 🚀</button>`;return}
+  if(i<0){$('#app').innerHTML=backBtn(s)+passageCard(q)+`<button class="btn gold wide" onclick="W.go(0)">${s.start}</button>`;return}
   const x=q.questions[i];
-  $('#app').innerHTML=backBtn+`<div class="prog"><div style="width:${(i/n)*100}%"></div></div><div class="qcount">سؤال ${i+1} من ${n}</div>
-  <div class="card qcard"><span class="badge">⭐ ${x.points} نقطة</span><h2>${esc(x.text)}</h2>
-  ${x.options.map((o,j)=>`<button class="opt ${ans[x.id]===j?'sel':''}" onclick="W.pick(${x.id},${j})"><i>${L[j]}</i>${esc(o)}</button>`).join('')}</div>
-  <div class="row"><button class="btn ghost" onclick="W.go(${i-1})">السابق</button><button class="btn gold" ${ans[x.id]==null?'disabled':''} onclick="W.next()">${i===n-1?'تسليم ✝️':'التالي ←'}</button></div><div id="e"></div>`};
+  $('#app').innerHTML=backBtn(s)+`<div class="prog"><div style="width:${(i/n)*100}%"></div></div><div class="qcount">${s.qn(i+1,n)}</div>
+  <div class="card qcard"><span class="badge">⭐ ${x.points} ${s.pts}</span><h2>${esc(x.text)}</h2>
+  ${x.options.map((o,j)=>`<button class="opt ${ans[x.id]===j?'sel':''}" onclick="W.pick(${x.id},${j})"><i>${s.L[j]}</i>${esc(o)}</button>`).join('')}</div>
+  <div class="row"><button class="btn ghost" onclick="W.go(${i-1})">${s.prev}</button><button class="btn gold" ${ans[x.id]==null?'disabled':''} onclick="W.next()">${i===n-1?s.submit:s.next}</button></div><div id="e"></div>`};
  window.W={go:j=>{i=j;draw();scrollTo(0,0)},pick:(qid,j)=>{ans[qid]=j;draw()},
   next:async()=>{if(i<n-1)return W.go(i+1);
-   try{const r=await api(`/quizzes/${id}/submit`,{method:'POST',body:{answers:ans}});confetti();await refreshMe();resultView(q,r)}
+   try{const r=await api(`/quizzes/${id}/submit`,{method:'POST',body:{answers:ans}});confetti();await refreshMe();resultView(q,r,s)}
    catch(e){$('#e').innerHTML=`<div class="err">${esc(e.message)}</div>`}}};
  draw();
 }
-function resultView(q,r){
+function resultView(q,r,s){
  const pct=r.max?r.score/r.max:0;
- $('#app').innerHTML=`<div class="card result"><div class="em">${pct>=.8?'🏆':pct>=.5?'🌟':'💪'}</div><h2>${pct>=.8?'ما شاء الله! بطل!':pct>=.5?'شاطر جداً!':'كمل وهتبقى أحسن!'}</h2>
+ $('#app').innerHTML=`<div class="card result"><div class="em">${pct>=.8?'🏆':pct>=.5?'🌟':'💪'}</div><h2>${pct>=.8?s.great:pct>=.5?s.good:s.keep}</h2>
   <div class="sc"><span id="cu">0</span> / ${r.max}</div>
-  ${r.bonus?`<div class="ribbon">🎁 بونص +${r.bonus} — كنت رقم ${r.rank} في الترتيب!</div>`:`<p>كنت رقم ${r.rank} في الترتيب</p>`}
-  <div class="row" style="margin-top:12px"><button class="btn gold" onclick="openQuiz(${q.id})">راجع إجاباتك</button><button class="btn" onclick="go('board')">🏆 شوف الترتيب</button></div></div>`;
+  ${r.bonus?`<div class="ribbon">${s.bonus(r.bonus,r.rank)}</div>`:`<p>${s.rank(r.rank)}</p>`}
+  <div class="row" style="margin-top:12px"><button class="btn gold" onclick="openQuiz(${q.id})">${s.review}</button><button class="btn" onclick="go('board')">${s.board}</button></div></div>`;
  countUp($('#cu'),r.score);
 }
-function reviewView(q){
+function reviewView(q,s){
  const a=q.attempt;
- $('#app').innerHTML=backBtn+(a?`<div class="card result"><div class="em">📝</div><h2>جبت ${a.score} نقطة${a.bonus?` + ${a.bonus} بونص 🎁 (رقم ${a.rank})`:''}</h2></div>`:'')+passageCard(q)+
+ $('#app').innerHTML=backBtn(s)+(a?`<div class="card result"><div class="em">📝</div><h2>${s.got(a.score,a.bonus,a.rank)}</h2></div>`:'')+passageCard(q)+
   q.questions.map((x,i)=>`<div class="card"><b style="font-size:1.15rem">${i+1}) ${esc(x.text)}</b> <span class="badge">⭐ ${x.points}</span>
    ${x.options.map((o,j)=>{const c=a?(j===x.correct_index?'ok':j===x.chosen_index?'no':''):'';
-     return `<button class="opt ${c}" disabled><i>${L[j]}</i>${esc(o)}${c==='ok'?' ✅':''}${c==='no'?' ❌':''}</button>`}).join('')}</div>`).join('');
+     return `<button class="opt ${c}" disabled><i>${s.L[j]}</i>${esc(o)}${c==='ok'?' ✅':''}${c==='no'?' ❌':''}</button>`}).join('')}</div>`).join('');
 }
 
 async function renderBoard(){
@@ -212,37 +237,41 @@ async function renderBoard(){
 
 async function renderAdmin(){
  const [qs,t]=await Promise.all([api('/quizzes'),api('/today')]);
- $('#app').innerHTML=`<div class="card"><h2>➕ درس جديد</h2><div id="e"></div>
-  <div class="row"><div><label>عنوان الدرس</label><input id="t" placeholder="مثال: الابن الضال"></div><div><label>المرجع</label><input id="r" placeholder="لوقا ١٥: ١١-٣٢"></div></div>
-  <label>نص الآيات</label><textarea id="p" rows="6" placeholder="الصق الآيات هنا..."></textarea>
+ $('#app').innerHTML=`<div class="card"><h2>➕ درس جديد — عربي + English (الاتنين إجباري)</h2><div id="e"></div>
+  <div class="row"><div><label>عنوان الدرس (عربي)</label><input id="t" placeholder="مثال: الابن الضال"></div><div><label>Lesson title (English)</label><input id="te" dir="ltr" placeholder="The Prodigal Son"></div></div>
+  <div class="row"><div><label>المرجع</label><input id="r" placeholder="لوقا ١٥: ١١-٣٢"></div><div><label>Reference (English)</label><input id="re" dir="ltr" placeholder="Luke 15:11-32"></div></div>
+  <div class="row"><div><label>نص الآيات (عربي)</label><textarea id="p" rows="6" placeholder="الصق الآيات هنا..."></textarea></div><div><label>Passage (English)</label><textarea id="pe" rows="6" dir="ltr" placeholder="Paste the verses here..."></textarea></div></div>
   <label>🎁 نقاط البونص لأول ٥ طلاب</label><input id="b" type="number" value="5" min="0">
   <div id="qs"></div>
   <div class="row"><button class="btn ghost" onclick="addQ()">+ سؤال</button><button class="btn gold" onclick="saveQuiz()">نشر الدرس ✝️</button></div></div>
-  <h2 class="kufi" style="color:var(--gold)">الدروس</h2>${qs.map(q=>`<div class="card"><div class="quiz"><div class="t"><b>${esc(q.title)}</b> <span class="badge">${q.n_attempts} حلّوا</span>${dayTag(q,t)}${q.active?'':'<span class="badge r">مخفي</span>'}</div>
+  <h2 class="kufi" style="color:var(--gold)">الدروس</h2>${qs.map(q=>{const exp=q.scheduled_date&&q.scheduled_date<t.date;return `<div class="card"><div class="quiz"><div class="t"><b>${esc(q.title)}</b>${q.title_en?` <span dir="ltr">/ ${esc(q.title_en)}</span>`:' <span class="badge r">عربي فقط</span>'} <span class="badge">${q.n_attempts} حلّوا</span>${dayTag(q,t)}${q.active?'':'<span class="badge r">مخفي</span>'}</div>
    <button class="btn sm ghost" onclick="results(${q.id})">النتائج</button>
+   ${exp?`<button class="btn sm ${q.reopened?'ghost':'gold'}" onclick="reopen(${q.id},${q.reopened?0:1})">${q.reopened?'🔒 غلق':'🔓 إتاحة بعد الميعاد'}</button>`:''}
    <button class="btn sm ghost" onclick="toggle(${q.id},${q.active?0:1})">${q.active?'إخفاء':'إظهار'}</button>
-   <button class="btn sm" onclick="del(${q.id})">حذف</button></div><div id="res${q.id}"></div></div>`).join('')}`;
+   <button class="btn sm" onclick="del(${q.id})">حذف</button></div><div id="res${q.id}"></div></div>`}).join('')}`;
  addQ();
 }
 function addQ(){
  const n=document.querySelectorAll('.q-admin').length,d=document.createElement('div');d.className='q-admin';
- d.innerHTML=`<label>سؤال ${n+1}</label><input class="qt" placeholder="اكتب السؤال">
-  ${[0,1,2,3].map(j=>`<div class="oprow"><input type="radio" name="c${n}" value="${j}" ${j===0?'checked':''} title="الإجابة الصحيحة"><input class="qo" placeholder="الاختيار ${L[j]}${j>1?' (اختياري)':''}"></div>`).join('')}
-  <label>النقاط</label><input class="qp" type="number" value="10" min="1" style="max-width:120px"><small style="display:block">🔘 حدد الدائرة بجانب الإجابة الصحيحة</small>`;
+ d.innerHTML=`<label>سؤال ${n+1}</label><div class="row"><input class="qt" placeholder="السؤال بالعربي"><input class="qte" dir="ltr" placeholder="Question in English"></div>
+  ${[0,1,2,3].map(j=>`<div class="oprow"><input type="radio" name="c${n}" value="${j}" ${j===0?'checked':''} title="الإجابة الصحيحة"><input class="qo" placeholder="الاختيار ${L[j]}${j>1?' (اختياري)':''}"><input class="qoe" dir="ltr" placeholder="Option ${'ABCD'[j]}${j>1?' (optional)':''}"></div>`).join('')}
+  <label>النقاط</label><input class="qp" type="number" value="10" min="1" style="max-width:120px"><small style="display:block">🔘 حدد الدائرة بجانب الإجابة الصحيحة (نفس الإجابة للنسختين)</small>`;
  $('#qs').append(d);
 }
 async function saveQuiz(){
- const questions=[...document.querySelectorAll('.q-admin')].map(d=>{
-  const raw=[...d.querySelectorAll('.qo')].map(i=>i.value.trim()),ch=+d.querySelector('input[type=radio]:checked').value;
-  const options=[];let ci=-1;raw.forEach((o,j)=>{if(o){if(j===ch)ci=options.length;options.push(o)}});
-  return{text:d.querySelector('.qt').value,options,correct_index:ci,points:d.querySelector('.qp').value}}).filter(q=>q.text.trim()||q.options.length);
- try{await api('/admin/quizzes',{method:'POST',body:{title:$('#t').value,passage_ref:$('#r').value,passage_text:$('#p').value,bonus_points:$('#b').value,questions}});renderAdmin();scrollTo(0,0)}
+ const v=x=>x.value,questions=[...document.querySelectorAll('.q-admin')].map(d=>({
+  text:v(d.querySelector('.qt')),text_en:v(d.querySelector('.qte')),
+  options:[...d.querySelectorAll('.qo')].map(v),options_en:[...d.querySelectorAll('.qoe')].map(v),
+  correct:+d.querySelector('input[type=radio]:checked').value,points:v(d.querySelector('.qp'))
+ })).filter(q=>q.text.trim()||q.text_en.trim()||q.options.some(o=>o.trim())||q.options_en.some(o=>o.trim()));
+ try{await api('/admin/quizzes',{method:'POST',body:{title:$('#t').value,title_en:$('#te').value,passage_ref:$('#r').value,passage_ref_en:$('#re').value,passage_text:$('#p').value,passage_text_en:$('#pe').value,bonus_points:$('#b').value,questions}});renderAdmin();scrollTo(0,0)}
  catch(e){$('#e').innerHTML=`<div class="err">${esc(e.message)}</div>`}
 }
+async function reopen(id,a){try{await api(`/admin/quizzes/${id}/reopen`,{method:'PATCH',body:{reopened:!!a}});renderAdmin()}catch(e){alert(e.message)}}
 async function toggle(id,a){await api('/admin/quizzes/'+id,{method:'PATCH',body:{active:!!a}});renderAdmin()}
 async function del(id){if(confirm('حذف الدرس ونقاطه من كل الطلاب؟')){await api('/admin/quizzes/'+id,{method:'DELETE'});renderAdmin()}}
 async function results(id){const r=await api(`/admin/quizzes/${id}/results`);
- $('#res'+id).innerHTML=r.length?r.map(x=>`<div class="lb"><div class="n">${x.finish_rank}</div><b>${esc(x.name)}</b><span>${x.score}${x.bonus?` +${x.bonus}🎁`:''}</span></div>`).join(''):'<p>لسه محدش حل.</p>'}
+ $('#res'+id).innerHTML=r.length?r.map(x=>`<div class="lb"><div class="n">${x.finish_rank}</div><b>${esc(x.name)}</b><small>${x.lang==='en'?'EN':'AR'}</small><span>${x.score}${x.bonus?` +${x.bonus}🎁`:''}</span></div>`).join(''):'<p>لسه محدش حل.</p>'}
 
 async function boot(){
  try{me=await api('/me');view=me.role==='admin'?'admin':'quizzes';chrome();go(view)}catch{me=null;chrome();renderAuth()}
